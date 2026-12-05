@@ -69,6 +69,22 @@ return [
         Language\LanguagesInterface::class => static function(ContainerInterface $c) {
             return $c->get(Language\AreaLanguagesInterface::class)->get(area: 'default');
         },
+        // The languages of the content, used by repositories and apps for storing and reading
+        // content per language, e.g. a title per language.
+        // If the content area is defined, its languages are used, e.g. in a backend app editing
+        // the content of a frontend app. Define it only in apps editing content, as its current
+        // language is not set by the request. Otherwise the languages of the default area are used.
+        App\ContentLanguagesInterface::class => static function(ContainerInterface $c) {
+            $areaLanguages = $c->get(Language\AreaLanguagesInterface::class);
+            
+            // Apps with separate content languages (e.g. a backend app) define the content area:
+            if ($areaLanguages->has('content')) {
+                return new App\ContentLanguages($areaLanguages->get('content'));
+            }
+            
+            // Otherwise the languages of the default area are the content languages:
+            return new App\ContentLanguages($c->get(Language\LanguagesInterface::class));
+        },
         
         Language\CurrentLanguageResolverInterface::class => App\CurrentLanguageRouterResolver::class,
         
@@ -125,9 +141,15 @@ return [
                 new App\Area(
                     name: 'default',
                     title: 'Default',
-                    description: 'Languages used for the main application such as routing and resources.',
+                    description: 'Languages used for the main application such as routing and content.',
                     appId: 'root',
                 ),
+                /*new App\Area(
+                    name: 'content',
+                    title: 'Content',
+                    description: 'Languages of the content, used for storing and reading content per language.',
+                    appId: 'root',
+                ),*/
             );
         },
     ],
