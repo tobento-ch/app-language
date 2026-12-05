@@ -13,6 +13,7 @@ Language support for the app.
     - [App Languages](#app-languages)
     - [Current And Default App Language](#current-and-default-app-language)
     - [Resolving Current Language](#resolving-current-language)
+    - [Content Languages](#content-languages)
     - [Localizing Routes](#localizing-routes)
     - [Localizing Routes With Domains](#localizing-routes-with-Domains)
     - [Area Languages](#area-languages)
@@ -146,6 +147,129 @@ You may check out the [**Language Service**](https://github.com/tobento-ch/servi
 ## Resolving Current Language
 
 By default, the current language is resolved by the ```Tobento\App\Language\CurrentLanguageRouterResolver::class```. You may change the implementation in the language config.
+
+## Content Languages
+
+The content languages are the languages of the content, used by repositories and apps for storing and reading content per language, e.g. a title per language. The current language is used for reading single values, all languages for storing and reading the values of all languages.
+
+```php
+use Tobento\App\AppFactory;
+use Tobento\App\Language\ContentLanguagesInterface;
+use Tobento\Service\Language\LanguagesInterface;
+
+$app = new AppFactory()->createApp();
+
+// Add directories:
+$app->dirs()
+    ->dir(realpath(__DIR__.'/../'), 'root')
+    ->dir(realpath(__DIR__.'/../app/'), 'app')
+    ->dir($app->dir('app').'config', 'config', group: 'config')
+    ->dir($app->dir('root').'public', 'public')
+    ->dir($app->dir('root').'vendor', 'vendor');
+
+// Adding boots:
+$app->boot(\Tobento\App\Language\Boot\Language::class);
+$app->booting();
+
+// Gets the content languages:
+$contentLanguages = $app->get(ContentLanguagesInterface::class);
+
+var_dump($contentLanguages instanceof LanguagesInterface);
+// bool(true)
+
+// The locale for reading single values:
+$locale = $contentLanguages->current()->key();
+
+// The locales for storing and reading the values of all languages:
+$locales = $contentLanguages->column('key');
+
+// Run the app:
+$app->run();
+```
+
+By default, the content languages are the languages of the default area, the same as the [app languages](#app-languages).
+
+### Content Area
+
+Apps with separate content languages, e.g. a backend app editing the content of a frontend app, define the content area. If it is defined, its languages are used as the content languages. Define it only in apps editing content, as its current language is not set by the request.
+
+In the ```app/config/language.php``` file, add the languages with the content area:
+
+```php
+App\LanguageRepositoryInterface::class => static function(ContainerInterface $c) {
+    $storage = new InMemoryStorage([
+        'languages' => [
+            // the languages of the default area ...
+            3 => [
+                'locale' => 'en',
+                'key' => 'en',
+                'name' => 'English',
+                'id' => 3,
+                'area' => 'content',
+                'default' => true,
+            ],
+            4 => [
+                'locale' => 'de',
+                'key' => 'de',
+                'name' => 'Deutsch',
+                'id' => 4,
+                'area' => 'content',
+            ],
+        ],
+    ]);
+    // ...
+},
+```
+
+And the content area to the [available areas](#available-areas):
+
+```php
+App\AvailableAreasInterface::class => static function(): App\AvailableAreasInterface {
+    return new App\AvailableAreas(
+        new App\Area(
+            name: 'default',
+            title: 'Default',
+            description: 'Languages used for the main application such as routing and content.',
+            appId: 'root',
+        ),
+        new App\Area(
+            name: 'content',
+            title: 'Content',
+            description: 'Languages of the content, used for storing and reading content per language.',
+            appId: 'root',
+        ),
+    );
+},
+```
+
+### Using Content Languages
+
+Use the content languages for repositories storing content per language, e.g. a [storage repository](https://github.com/tobento-ch/service-repository-storage) with translatable columns. The same binding works in a backend app with the content area and in a frontend app without:
+
+```php
+use Tobento\App\Language\ContentLanguagesInterface;
+use Tobento\Service\Database\DatabasesInterface;
+
+$app->set(
+    ArticleRepositoryInterface::class,
+    static function (DatabasesInterface $databases, ContentLanguagesInterface $contentLanguages): ArticleRepositoryInterface {
+        $articleRepository = new ArticleStorageRepository(
+            storage: $databases->default(name: 'storage')->storage()->new(),
+            table: 'articles',
+        );
+
+        // The locale for reading single values:
+        $articleRepository->locale($contentLanguages->current()->key());
+
+        // The locales for storing and reading the values of all languages:
+        $articleRepository->locales(...$contentLanguages->column(columnKey: 'key'));
+
+        return $articleRepository;
+    }
+);
+```
+
+In a backend app with the content area, the current language is the default content language. In a frontend app, it is the current language resolved from the request.
 
 ## Localizing Routes
 
@@ -419,7 +543,7 @@ You may check out the [**Area Languages**](https://github.com/tobento-ch/service
 
 ## Available Areas
 
-The available areas registry holds all defined language areas. Areas describe where languages are used, such as routing, resources, backend tools or an API. They may be registered by different apps (frontend, backend, cms, api, modules), so each one can add its own areas.
+The available areas registry holds all defined language areas. Areas describe where languages are used, such as routing, [content](#content-languages), backend tools or an API. They may be registered by different apps (frontend, backend, cms, api, modules), so each one can add its own areas.
 
 ```php
 use Tobento\App\AppFactory;
