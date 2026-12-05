@@ -18,6 +18,8 @@ use Tobento\App\AppInterface;
 use Tobento\App\AppFactory;
 use Tobento\App\Language\AvailableAreasInterface;
 use Tobento\App\Language\Boot\Language;
+use Tobento\App\Language\ContentLanguages;
+use Tobento\App\Language\ContentLanguagesInterface;
 use Tobento\App\Language\LanguageFactoryInterface;
 use Tobento\App\Language\LanguageRepositoryInterface;
 use Tobento\App\Language\RouteLocalizerInterface;
@@ -80,6 +82,7 @@ class LanguageTest extends TestCase
         $this->assertInstanceof(LanguagesInterface::class, $app->get(LanguagesInterface::class));
         $this->assertInstanceof(CurrentLanguageResolverInterface::class, $app->get(CurrentLanguageResolverInterface::class));
         $this->assertInstanceof(AvailableAreasInterface::class, $app->get(AvailableAreasInterface::class));
+        $this->assertInstanceof(ContentLanguagesInterface::class, $app->get(ContentLanguagesInterface::class));
     }
     
     public function testCurrentLanguage()
@@ -454,5 +457,97 @@ class LanguageTest extends TestCase
 
         $this->assertSame('default', $area->name());
         $this->assertSame('root', $area->appId());
+    }
+
+    public function testContentLanguagesAreDefaultAreaLanguagesIfNoContentArea()
+    {
+        $app = $this->createApp();
+        $app->boot(Language::class);
+        $app->booting();
+
+        $contentLanguages = $app->get(ContentLanguagesInterface::class);
+
+        $this->assertInstanceOf(ContentLanguages::class, $contentLanguages);
+        $this->assertSame($app->get(LanguagesInterface::class), $contentLanguages->languages());
+        $this->assertSame(['en'], $contentLanguages->column(columnKey: 'key'));
+    }
+
+    public function testContentLanguagesCurrentLanguageIsResolvedCurrentLanguageIfNoContentArea()
+    {
+        $app = $this->createApp();
+
+        // Replace response emitter for testing:
+        $app->on(ResponseEmitterInterface::class, ResponseEmitter::class);
+
+        $app->on(ServerRequestInterface::class, function () {
+            return new Psr17Factory()->createServerRequest(
+                method: 'GET',
+                uri: 'de/foo',
+                serverParams: [],
+            );
+        });
+
+        $app->on(LanguageRepositoryInterface::class, function ($repo) {
+            $repo->create(attributes: ['locale' => 'de']);
+        });
+
+        $app->boot(Language::class);
+        $app->booting();
+
+        $contentLanguages = $app->get(ContentLanguagesInterface::class);
+
+        $this->assertSame('de', $contentLanguages->current()->key());
+    }
+
+    public function testContentLanguagesAreContentAreaLanguagesIfContentAreaExists()
+    {
+        $app = $this->createApp();
+
+        $app->on(LanguageRepositoryInterface::class, function ($repo) {
+            $repo->create(attributes: ['locale' => 'en', 'area' => 'content', 'default' => true]);
+            $repo->create(attributes: ['locale' => 'de', 'area' => 'content']);
+        });
+
+        $app->boot(Language::class);
+        $app->booting();
+
+        $contentLanguages = $app->get(ContentLanguagesInterface::class);
+        $areaLanguages = $app->get(AreaLanguagesInterface::class);
+
+        $this->assertInstanceOf(ContentLanguages::class, $contentLanguages);
+        $this->assertSame($areaLanguages->get(area: 'content'), $contentLanguages->languages());
+        $this->assertSame(['de', 'en'], $contentLanguages->column(columnKey: 'key'));
+
+        // the app languages are not changed:
+        $this->assertSame(['en'], $app->get(LanguagesInterface::class)->column(columnKey: 'key'));
+    }
+
+    public function testContentLanguagesCurrentLanguageIsDefaultContentLanguageIfContentAreaExists()
+    {
+        $app = $this->createApp();
+
+        // Replace response emitter for testing:
+        $app->on(ResponseEmitterInterface::class, ResponseEmitter::class);
+
+        $app->on(ServerRequestInterface::class, function () {
+            return new Psr17Factory()->createServerRequest(
+                method: 'GET',
+                uri: 'de/foo',
+                serverParams: [],
+            );
+        });
+
+        $app->on(LanguageRepositoryInterface::class, function ($repo) {
+            $repo->create(attributes: ['locale' => 'de']);
+            $repo->create(attributes: ['locale' => 'en', 'area' => 'content', 'default' => true]);
+            $repo->create(attributes: ['locale' => 'de', 'area' => 'content']);
+        });
+
+        $app->boot(Language::class);
+        $app->booting();
+
+        // the current language of the content area is not set by the request:
+        $this->assertSame('de', $app->get(LanguagesInterface::class)->current()->key());
+        $this->assertSame('en', $app->get(ContentLanguagesInterface::class)->current()->key());
     }
 }
